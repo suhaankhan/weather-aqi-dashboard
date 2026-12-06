@@ -9,7 +9,12 @@ import pandas as pd
 import streamlit as st
 
 from api import get_air_quality, get_coordinates, get_weather_data
-from utils import categorize_aqi, decode_weather_code, format_sun_time
+from utils import (
+    categorize_aqi,
+    convert_temperature,
+    decode_weather_code,
+    format_sun_time,
+)
 
 st.set_page_config(
     page_title="Weather & Air Quality Dashboard",
@@ -19,7 +24,7 @@ st.set_page_config(
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def cached_get_coordinates(city_name: str) -> Optional[dict[str, Any]]:
+def cached_get_coordinates(city_name: str) -> list[dict[str, Any]]:
     return get_coordinates(city_name)
 
 
@@ -39,8 +44,8 @@ def get_badge_text_color(hex_bg: str) -> str:
     return "#111111" if hex_bg.upper() in bright_backgrounds else "#FFFFFF"
 
 
-def build_forecast_df(daily: dict[str, Any]) -> pd.DataFrame:
-    """Transform Open-Meteo daily arrays into a display-ready DataFrame."""
+def build_forecast_df(daily: dict[str, Any], temp_unit: str = "°C") -> pd.DataFrame:
+    """Transform Open-Meteo daily arrays into a display-ready DataFrame in the chosen unit."""
     dates = daily.get("time", [])
     codes = daily.get("weather_code", [])
     max_temps = daily.get("temperature_2m_max", [])
@@ -58,16 +63,16 @@ def build_forecast_df(daily: dict[str, Any]) -> pd.DataFrame:
         code = codes[idx] if idx < len(codes) else None
         desc, emoji = decode_weather_code(code)
 
-        t_max = max_temps[idx] if idx < len(max_temps) else None
-        t_min = min_temps[idx] if idx < len(min_temps) else None
+        t_max = convert_temperature(max_temps[idx] if idx < len(max_temps) else None, temp_unit)
+        t_min = convert_temperature(min_temps[idx] if idx < len(min_temps) else None, temp_unit)
         rain = rain_probs[idx] if idx < len(rain_probs) else None
 
         rows.append(
             {
                 "Day / Date": day_label,
                 "Condition": f"{emoji} {desc}",
-                "Max Temp (°C)": round(float(t_max), 1) if t_max is not None else None,
-                "Min Temp (°C)": round(float(t_min), 1) if t_min is not None else None,
+                f"Max Temp ({temp_unit})": t_max,
+                f"Min Temp ({temp_unit})": t_min,
                 "Rain Chance (%)": int(rain) if rain is not None else 0,
             }
         )
@@ -75,8 +80,28 @@ def build_forecast_df(daily: dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def format_location_label(loc: dict[str, Any]) -> str:
+    """Format a geocoding result cleanly for disambiguation dropdowns."""
+    parts = [loc.get("name", "")]
+    if loc.get("admin1"):
+        parts.append(loc["admin1"])
+    if loc.get("country"):
+        parts.append(loc["country"])
+    return ", ".join(p for p in parts if p)
+
+
 def main() -> None:
     st.title("🌤️ Weather & Air Quality Dashboard")
+
+    # Sidebar temperature unit toggle (does not invalidate @st.cache_data)
+    with st.sidebar:
+        st.header("⚙️ Display Settings")
+        temp_unit = st.radio(
+            "Temperature Unit",
+            options=["°C", "°F"],
+            horizontal=True,
+            index=0,
+        )
 
     if "selected_city" not in st.session_state:
         st.session_state.selected_city = "New Delhi"
@@ -87,7 +112,7 @@ def main() -> None:
             city_input = st.text_input(
                 "Search City",
                 value=st.session_state.selected_city,
-                placeholder="Enter city name (e.g., New Delhi, Mumbai, London, Tokyo)...",
+                placeholder="Enter city name (e.g., New Delhi, Hyderabad, Springfield)...",
                 label_visibility="collapsed",
             )
         with col_btn:
@@ -102,16 +127,30 @@ def main() -> None:
 
     target_city = st.session_state.selected_city
 
-    with st.spinner(f"Fetching weather and air quality for {target_city}..."):
-        location = cached_get_coordinates(target_city)
-        if not location:
+    with st.spinner(f"Searching locations for '{target_city}'..."):
+        locations = cached_get_coordinates(target_city)
+        if not locations:
             st.error(f"Could not find location '{target_city}'. Check the spelling and try again.")
             st.stop()
 
-        lat = location["latitude"]
-        lon = location["longitude"]
-        timezone = location["timezone"]
+    # Show disambiguation selectbox only when multiple matches are returned
+    if len(locations) > 1:
+        location_labels = [format_location_label(loc) for loc in locations]
+        selected_idx = st.selectbox(
+            f"Multiple matches found for '{target_city}'. Select the exact location:",
+            options=range(len(locations)),
+            format_func=lambda i: f"{location_labels[i]} ({locations[i]['latitude']:.2f}, {locations[i]['longitude']:.2f})",
+            key=f"disambiguate_{target_city.lower()}",
+        )
+        location = locations[selected_idx]
+    else:
+        location = locations[0]
 
+    lat = location["latitude"]
+    lon = location["longitude"]
+    timezone = location["timezone"]
+
+    with st.spinner(f"Fetching weather and air quality for {location['name']}..."):
         weather_data = cached_get_weather(lat, lon, timezone)
         if not weather_data:
             st.error("Failed to retrieve weather forecast from Open-Meteo. Please try again later.")
@@ -128,17 +167,18 @@ def main() -> None:
 
     # --- Section 1: Current Weather ---
     condition_desc, condition_emoji = decode_weather_code(current_weather.get("weather_code"))
-    st.subheader(f"📍 {location['name']}, {location['country']}")
+    header_label = format_location_label(location)
+    st.subheader(f"📍 {header_label}")
     st.markdown(f"**Current Condition:** {condition_emoji} {condition_desc} &nbsp;|&nbsp; *Timezone: `{timezone}`*")
 
-    temp = current_weather.get("temperature_2m")
-    feels_like = current_weather.get("apparent_temperature")
+    temp = convert_temperature(current_weather.get("temperature_2m"), temp_unit)
+    feels_like = convert_temperature(current_weather.get("apparent_temperature"), temp_unit)
     humidity = current_weather.get("relative_humidity_2m")
     wind_speed = current_weather.get("wind_speed_10m")
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Temperature", f"{temp} °C" if temp is not None else "N/A")
-    m2.metric("Feels Like", f"{feels_like} °C" if feels_like is not None else "N/A")
+    m1.metric("Temperature", f"{temp} {temp_unit}" if temp is not None else "N/A")
+    m2.metric("Feels Like", f"{feels_like} {temp_unit}" if feels_like is not None else "N/A")
     m3.metric("Humidity", f"{humidity}%" if humidity is not None else "N/A")
     m4.metric("Wind Speed", f"{wind_speed} km/h" if wind_speed is not None else "N/A")
 
@@ -187,16 +227,32 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
+        # Safe numeric formatting to prevent TypeError/ValueError when remote regions return None
+        try:
+            aqi_display = f"{int(round(float(us_aqi)))}" if us_aqi is not None else "N/A"
+        except (TypeError, ValueError):
+            aqi_display = "N/A"
+
+        try:
+            pm2_5_display = f"{float(pm2_5):.1f} µg/m³" if pm2_5 is not None else "N/A"
+        except (TypeError, ValueError):
+            pm2_5_display = "N/A"
+
+        try:
+            pm10_display = f"{float(pm10):.1f} µg/m³" if pm10 is not None else "N/A"
+        except (TypeError, ValueError):
+            pm10_display = "N/A"
+
         a1, a2, a3 = st.columns(3)
-        a1.metric("US AQI", f"{int(us_aqi)}" if us_aqi is not None else "N/A")
-        a2.metric("PM2.5", f"{pm2_5} µg/m³" if pm2_5 is not None else "N/A")
-        a3.metric("PM10", f"{pm10} µg/m³" if pm10 is not None else "N/A")
+        a1.metric("US AQI", aqi_display)
+        a2.metric("PM2.5", pm2_5_display)
+        a3.metric("PM10", pm10_display)
 
     st.divider()
 
     # --- Section 3: 7-Day Forecast ---
     st.subheader("📅 7-Day Forecast")
-    forecast_df = build_forecast_df(daily_weather)
+    forecast_df = build_forecast_df(daily_weather, temp_unit=temp_unit)
 
     if forecast_df.empty:
         st.warning("No 7-day forecast records available.")
@@ -207,8 +263,8 @@ def main() -> None:
             use_container_width=True,
         )
 
-        st.markdown("#### 🌡️ 7-Day Temperature Trend (°C)")
-        chart_df = forecast_df.set_index("Day / Date")[["Max Temp (°C)", "Min Temp (°C)"]]
+        st.markdown(f"#### 🌡️ 7-Day Temperature Trend ({temp_unit})")
+        chart_df = forecast_df.set_index("Day / Date")[[f"Max Temp ({temp_unit})", f"Min Temp ({temp_unit})"]]
         st.line_chart(chart_df, use_container_width=True)
 
 

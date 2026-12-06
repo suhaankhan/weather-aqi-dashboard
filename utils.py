@@ -146,3 +146,28 @@ def format_sun_time(iso_string: Optional[str]) -> str:
             continue
 
     return "N/A"
+
+
+def convert_temperature(temp_c: Optional[float | int], unit: str = "°C") -> Optional[float]:
+    """
+    Convert a Celsius temperature value to the requested display unit ('°C' or '°F').
+
+    Args:
+        temp_c: Temperature in degrees Celsius.
+        unit: Target unit string ("°C" or "°F").
+
+    Returns:
+        Converted temperature rounded to 1 decimal place, or None if input is None.
+    """
+    if temp_c is None:
+        return None
+
+    try:
+        numeric_temp = float(temp_c)
+    except (TypeError, ValueError):
+        return None
+
+    if unit == "°F":
+        return round((numeric_temp * 9.0 / 5.0) + 32.0, 1)
+
+    return round(numeric_temp, 1)
