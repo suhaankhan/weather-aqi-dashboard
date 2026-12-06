@@ -106,26 +106,24 @@ def main() -> None:
     if "selected_city" not in st.session_state:
         st.session_state.selected_city = "New Delhi"
 
-    with st.form(key="city_search_form", clear_on_submit=False):
-        col_input, col_btn = st.columns([4, 1])
-        with col_input:
-            city_input = st.text_input(
-                "Search City",
-                value=st.session_state.selected_city,
-                placeholder="Enter city name (e.g., New Delhi, Hyderabad, Springfield)...",
-                label_visibility="collapsed",
-            )
-        with col_btn:
-            submitted = st.form_submit_button("Search", use_container_width=True, type="primary")
+    if "city_query" not in st.session_state:
+        st.session_state.city_query = "New Delhi"
 
-    if submitted:
-        if city_input.strip():
-            st.session_state.selected_city = city_input.strip()
-        else:
-            st.error("Please enter a valid city name.")
-            st.stop()
+    col_input, col_btn = st.columns([4, 1])
+    with col_input:
+        st.text_input(
+            "Search City",
+            key="city_query",
+            placeholder="Enter city name (e.g., New Delhi, Hyderabad, Springfield)...",
+            label_visibility="collapsed",
+        )
+    with col_btn:
+        st.button("Search", use_container_width=True, type="primary")
 
-    target_city = st.session_state.selected_city
+    target_city = st.session_state.city_query.strip()
+    if not target_city:
+        st.error("Please enter a valid city name.")
+        st.stop()
 
     with st.spinner(f"Searching locations for '{target_city}'..."):
         locations = cached_get_coordinates(target_city)
