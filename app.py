@@ -1,7 +1,3 @@
-"""
-Streamlit frontend for the Weather & Air Quality Dashboard powered by Open-Meteo.
-"""
-
 from datetime import datetime
 from typing import Any, Optional
 
@@ -94,7 +90,6 @@ def format_location_label(loc: dict[str, Any]) -> str:
 def main() -> None:
     st.title("🌤️ Weather & Air Quality Dashboard")
 
-    # Sidebar temperature unit toggle (does not invalidate @st.cache_data)
     with st.sidebar:
         st.header("⚙️ Display Settings")
         temp_unit = st.radio(
@@ -132,7 +127,6 @@ def main() -> None:
             st.error(f"Could not find location '{target_city}'. Check the spelling and try again.")
             st.stop()
 
-    # Show disambiguation selectbox only when multiple matches are returned
     if len(locations) > 1:
         location_labels = [format_location_label(loc) for loc in locations]
         selected_idx = st.selectbox(
@@ -164,7 +158,6 @@ def main() -> None:
     daily_weather = weather_data.get("daily", {})
     current_aqi = aqi_data.get("current", {})
 
-    # Apply live animated weather background based on local weather code & day/night
     st.markdown(
         get_weather_theme_css(
             weather_code=current_weather.get("weather_code"),

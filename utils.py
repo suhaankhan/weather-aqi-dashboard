@@ -39,16 +39,6 @@ WMO_CODE_MAP: dict[int, tuple[str, str]] = {
 
 
 def decode_weather_code(code: Optional[int]) -> tuple[str, str]:
-    """
-    Convert a WMO weather interpretation code (0–99) into a human-readable
-    description and a matching weather emoji.
-
-    Args:
-        code: Numeric WMO weather code returned by Open-Meteo.
-
-    Returns:
-        A tuple of (description, emoji), e.g., ("Partly cloudy", "⛅").
-    """
     if code is None:
         return ("Unknown", "🌡️")
 
@@ -60,7 +50,6 @@ def decode_weather_code(code: Optional[int]) -> tuple[str, str]:
     if numeric_code in WMO_CODE_MAP:
         return WMO_CODE_MAP[numeric_code]
 
-    # Fallback range matching for any unmapped intermediate WMO codes (0–99)
     if 0 <= numeric_code <= 19:
         return ("Fair / Haze", "🌤️")
     if 20 <= numeric_code <= 29:
@@ -84,16 +73,6 @@ def decode_weather_code(code: Optional[int]) -> tuple[str, str]:
 
 
 def categorize_aqi(aqi: Optional[int | float]) -> tuple[str, str]:
-    """
-    Classify a numeric US EPA AQI score into its standard health category
-    and corresponding badge hex color.
-
-    Args:
-        aqi: Numeric US AQI value (0 to 500+).
-
-    Returns:
-        A tuple of (category_label, hex_color).
-    """
     if aqi is None:
         return ("Unavailable", "#6C757D")
 
@@ -118,16 +97,6 @@ def categorize_aqi(aqi: Optional[int | float]) -> tuple[str, str]:
 
 
 def format_sun_time(iso_string: Optional[str]) -> str:
-    """
-    Convert an ISO-8601 timestamp string (e.g., '2026-12-07T06:58') into
-    a clean 12-hour clock string (e.g., '06:58 AM').
-
-    Args:
-        iso_string: ISO-formatted datetime string in the target location's local timezone.
-
-    Returns:
-        Formatted time string ('HH:MM AM/PM'), or 'N/A' if parsing fails.
-    """
     if not iso_string or not isinstance(iso_string, str):
         return "N/A"
 
@@ -149,16 +118,6 @@ def format_sun_time(iso_string: Optional[str]) -> str:
 
 
 def convert_temperature(temp_c: Optional[float | int], unit: str = "°C") -> Optional[float]:
-    """
-    Convert a Celsius temperature value to the requested display unit ('°C' or '°F').
-
-    Args:
-        temp_c: Temperature in degrees Celsius.
-        unit: Target unit string ("°C" or "°F").
-
-    Returns:
-        Converted temperature rounded to 1 decimal place, or None if input is None.
-    """
     if temp_c is None:
         return None
 
@@ -174,20 +133,14 @@ def convert_temperature(temp_c: Optional[float | int], unit: str = "°C") -> Opt
 
 
 def get_weather_theme_css(weather_code: Optional[int], is_day: Optional[int] = 1) -> str:
-    """
-    Generate dynamic CSS with animated sky elements (sun, clouds, rain, snow, stars)
-    based on WMO weather code and local day/night status.
-    """
     code = int(weather_code) if weather_code is not None else 0
     daytime = bool(is_day) if is_day is not None else True
 
-    # Classify weather group
     is_rain = code in {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99}
     is_snow = code in {71, 73, 75, 77, 85, 86}
     is_cloudy = code in {2, 3, 45, 48}
     is_partly_cloudy = code == 1
 
-    # Select sky gradient & text theme
     if not daytime:
         bg_gradient = "linear-gradient(135deg, #090d16 0%, #141e30 50%, #243b55 100%)"
         text_color = "#F8FAFC"
@@ -209,30 +162,24 @@ def get_weather_theme_css(weather_code: Optional[int], is_day: Optional[int] = 1
         text_color = "#0F172A"
         card_bg = "rgba(255, 255, 255, 0.68)"
 
-    # Build animated background HTML layer (NO leading spaces so Markdown doesn't treat it as a code block)
     sky_parts: list[str] = []
 
-    # Glowing Sun (Clear or Partly Cloudy Day)
     if daytime and not is_rain and not is_cloudy and not is_snow:
         sky_parts.append('<div class="live-sun"></div>')
 
-    # Twinkling Stars & Moon Glow (Night)
     if not daytime:
         sky_parts.append('<div class="live-moon"></div>')
         sky_parts.extend(f'<div class="star s{i}"></div>' for i in range(1, 7))
 
-    # Drifting Clouds (Partly cloudy, overcast, rain, or snow)
     if is_partly_cloudy or is_cloudy or is_rain or is_snow:
         sky_parts.extend(f'<div class="live-cloud c{i}"></div>' for i in range(1, 4))
 
-    # Falling Raindrops
     if is_rain:
         sky_parts.extend(
             f'<div class="raindrop" style="left: {i * 7 + 3}%; animation-delay: {(i % 5) * 0.25}s;"></div>'
             for i in range(14)
         )
 
-    # Falling Snowflakes
     if is_snow:
         sky_parts.extend(
             f'<div class="snowflake" style="left: {i * 8 + 4}%; animation-delay: {(i % 4) * 0.6}s;">❄</div>'
