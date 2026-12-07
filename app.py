@@ -114,7 +114,7 @@ def main() -> None:
         st.text_input(
             "Search City",
             key="city_query",
-            placeholder="Enter city name (e.g., New Delhi, Hyderabad, Springfield)...",
+            placeholder="Enter city or state (e.g., New Delhi, Kochi, Kerala, India)...",
             label_visibility="collapsed",
         )
     with col_btn:

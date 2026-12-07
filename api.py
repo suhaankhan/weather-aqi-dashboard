@@ -14,36 +14,46 @@ DEFAULT_TIMEOUT = 10
 
 def get_coordinates(city_name: str) -> list[dict[str, Any]]:
     """
-    Resolve a city name into up to 5 matching geographic locations via Open-Meteo Geocoding API.
-
-    Args:
-        city_name: Name of the city to search for (e.g., "Hyderabad" or "Springfield").
-
-    Returns:
-        A list of location dictionaries containing latitude, longitude, name, admin1,
-        country, and timezone. Returns an empty list if no matches are found or an error occurs.
+    Resolve a location name into up to 5 matching geographic locations via Open-Meteo Geocoding API.
+    Supports 'City, Country' syntax (e.g., 'Kerala, India' or 'Springfield, US').
     """
     if not city_name or not city_name.strip():
         return []
 
-    params = {
-        "name": city_name.strip(),
-        "count": 5,
-        "language": "en",
-        "format": "json",
-    }
+    cleaned_query = city_name.strip()
 
-    try:
-        response = requests.get(GEOCODING_URL, params=params, timeout=DEFAULT_TIMEOUT)
-        response.raise_for_status()
-        payload = response.json()
-    except (requests.RequestException, ValueError):
-        return []
+    def _query_open_meteo(search_term: str, count: int = 20) -> list[dict[str, Any]]:
+        params = {
+            "name": search_term,
+            "count": count,
+            "language": "en",
+            "format": "json",
+        }
+        try:
+            response = requests.get(GEOCODING_URL, params=params, timeout=DEFAULT_TIMEOUT)
+            response.raise_for_status()
+            payload = response.json()
+            return payload.get("results") or []
+        except (requests.RequestException, ValueError):
+            return []
 
-    results = payload.get("results") or []
+    results = _query_open_meteo(cleaned_query, count=20)
+
+    # If user typed a single word (no comma) and top matches are tiny foreign villages,
+    # also query with ", India" so Indian states/towns surface cleanly
+    if "," not in cleaned_query:
+        max_pop = max((item.get("population") or 0 for item in results), default=0)
+        if max_pop < 5000:
+            india_results = _query_open_meteo(f"{cleaned_query}, India", count=10)
+            seen_ids = {item.get("id") for item in results}
+            for item in india_results:
+                if item.get("id") not in seen_ids:
+                    results.append(item)
+
+    results.sort(key=lambda item: item.get("population") or 0, reverse=True)
+
     matches: list[dict[str, Any]] = []
-
-    for item in results:
+    for item in results[:5]:
         latitude = item.get("latitude")
         longitude = item.get("longitude")
         if latitude is None or longitude is None:
@@ -53,7 +63,7 @@ def get_coordinates(city_name: str) -> list[dict[str, Any]]:
             {
                 "latitude": float(latitude),
                 "longitude": float(longitude),
-                "name": item.get("name", city_name.strip()),
+                "name": item.get("name", cleaned_query),
                 "admin1": item.get("admin1", ""),
                 "country": item.get("country", "Unknown"),
                 "timezone": item.get("timezone", "auto"),
