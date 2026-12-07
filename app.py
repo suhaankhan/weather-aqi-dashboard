@@ -14,6 +14,7 @@ from utils import (
     convert_temperature,
     decode_weather_code,
     format_sun_time,
+    get_weather_theme_css,
 )
 
 st.set_page_config(
@@ -162,6 +163,15 @@ def main() -> None:
     current_weather = weather_data.get("current", {})
     daily_weather = weather_data.get("daily", {})
     current_aqi = aqi_data.get("current", {})
+
+    # Apply live animated weather background based on local weather code & day/night
+    st.markdown(
+        get_weather_theme_css(
+            weather_code=current_weather.get("weather_code"),
+            is_day=current_weather.get("is_day", 1),
+        ),
+        unsafe_allow_html=True,
+    )
 
     # --- Section 1: Current Weather ---
     condition_desc, condition_emoji = decode_weather_code(current_weather.get("weather_code"))

@@ -97,6 +97,7 @@ def get_weather_data(lat: float, lon: float, timezone: str = "auto") -> Optional
         "relative_humidity_2m",
         "wind_speed_10m",
         "weather_code",
+        "is_day",
     ]
     daily_vars = [
         "weather_code",
