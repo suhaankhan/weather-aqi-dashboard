@@ -15,7 +15,7 @@ DEFAULT_TIMEOUT = 10
 def get_coordinates(city_name: str) -> list[dict[str, Any]]:
     """
     Resolve a location name into up to 5 matching geographic locations via Open-Meteo Geocoding API.
-    Supports 'City, Country' syntax (e.g., 'Kerala, India' or 'Springfield, US').
+    Supports 'City, Country', 'City Country' (no comma), and single-word queries.
     """
     if not city_name or not city_name.strip():
         return []
@@ -39,9 +39,14 @@ def get_coordinates(city_name: str) -> list[dict[str, Any]]:
 
     results = _query_open_meteo(cleaned_query, count=20)
 
-    # If user typed a single word (no comma) and top matches are tiny foreign villages,
-    # also query with ", India" so Indian states/towns surface cleanly
-    if "," not in cleaned_query:
+    # 1. Handle space-separated "place country" queries without a comma (e.g., "kerala india")
+    if not results and "," not in cleaned_query and " " in cleaned_query:
+        parts = cleaned_query.rsplit(" ", 1)
+        comma_variant = f"{parts[0]}, {parts[1]}"
+        results = _query_open_meteo(comma_variant, count=20)
+
+    # 2. Fallback for single-word queries where top hits are tiny foreign hamlets
+    if "," not in cleaned_query and " " not in cleaned_query:
         max_pop = max((item.get("population") or 0 for item in results), default=0)
         if max_pop < 5000:
             india_results = _query_open_meteo(f"{cleaned_query}, India", count=10)
